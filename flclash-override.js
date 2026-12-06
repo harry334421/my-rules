@@ -6,6 +6,7 @@
 //                      $arguments，所以这里自己注入 globalThis.$arguments）
 //   2) 第 1 段：powerfullz convert.min.js 原样内联（不再联网）
 //   3) 第 2 段：本人规则插到前面 + DNS / ipv6 定制
+//      3.1.7 home-server —— 家庭内网 SOCKS5：新增节点 / 策略组 / 精确 /32 规则
 //   4) main(config) —— FlClash 的唯一入口
 //
 // 优先级（本脚本 = 你的原覆写脚本，永远压过 powerfullz）：
@@ -79,12 +80,14 @@ function main(config) {
   // pximg.net 是 pixiv / fanbox 的图片域。部分机场出口 IP 段被它的 CDN 拉黑，
   // 表现是 TCP 能建连、上行发出去了但下行 0 字节 —— 页面骨架能开、图片全部超时。
   // 所以不能挂在按通用 URL 测速的组上，也不能硬编码节点名（订阅换名会 proxy not found）。
+  // 节点名按 2026-12-05 一分机场订阅实况更新：旧名 HKBN / HKBN2 / AWS日本4号
+  // 已随订阅改版消失，硬编码会让整组筛空，pximg.net 退回默认出口。
   var PXIMG_CANDIDATES = [
     '🇹🇼台湾',
     '🇭🇰香港家宽专线',
-    '🇭🇰香港HKBN',
-    '🇭🇰香港HKBN2',
-    '🇯🇵AWS日本4号',
+    '🇭🇰香港-移动专属1号',
+    '🇭🇰香港-移动专属3号',
+    '🇯🇵日本4号-0.1倍率',
     '🇺🇸美国1号-0.1倍率'
   ];
   var pximgAvailable = {};
@@ -152,6 +155,126 @@ function main(config) {
     if (!twitchReplaced) groups = [twitchGroup].concat(groups);
     config['proxy-groups'] = groups;
   }
+
+  // ============ 3.1.6b) e站 专用出口（E-Hentai / ExHentai）============
+  // E-Hentai 对出口 IP 做限流封禁：机场多个用户共用同一落地 IP 时会被判定
+  // excessive request rate 而临时封禁（表现为 200 但正文是 temporarily banned）。
+  // 实测 2026-12-06 逐节点探测 51 个节点：
+  //   日本2-6号五个节点共用出口 203.10.98.186，同 IP 一旦被限流整组一起失效；
+  //   凤凰城1/2/3/5号四个节点 IP 各不相同（.178/.194/.170/.202），互相隔离，排前面首选。
+  //   已测出被封故不纳入：香港HKBN、香港HKBN2（共用 124.244.210.112）、
+  //   日本1号、美国ai-0.1倍率、凤凰城4号。
+  // 用 select 而非 url-test：url-test 按延迟漂移，可能自动切到被封节点。
+  // 成员名按实际 proxies 探测，订阅改名后只会筛掉不存在的项，不会整组变空。
+  // 顺序与 overwrite-rule.yaml 的 e站 组保持一致，改一处要同步另一处。
+  var EHENTAI_CANDIDATES = [
+    '🇺🇸美国凤凰城1号-0.1倍率',
+    '🇺🇸美国凤凰城2号-0.1倍率',
+    '🇺🇸美国凤凰城3号-0.1倍率',
+    '🇺🇸美国凤凰城5号-0.1倍率',
+    '🇯🇵日本2号-0.1倍率',
+    '🇯🇵日本3号-0.1倍率',
+    '🇯🇵日本4号-0.1倍率',
+    '🇯🇵日本5号-0.1倍率',
+    '🇯🇵日本6号-0.1倍率'
+  ];
+  var ehentaiAvailable = {};
+  (config.proxies || []).forEach(function (p) { if (p && p.name) ehentaiAvailable[p.name] = true; });
+  var ehentaiMembers = EHENTAI_CANDIDATES.filter(function (n) { return ehentaiAvailable[n]; });
+  var ehentaiGroupBuilt = false;
+
+  if (ehentaiMembers.length > 0) {
+    // 兜底项：自动选择若存在则追加到最后，避免全部候选都不在时组为空
+    (config['proxy-groups'] || []).forEach(function (gx) {
+      if (gx && gx.name === '自动选择' && ehentaiMembers.indexOf('自动选择') === -1) {
+        ehentaiMembers.push('自动选择');
+      }
+    });
+    config['proxy-groups'] = [{
+      name: 'e站',
+      type: 'select',
+      proxies: ehentaiMembers
+    }].concat(config['proxy-groups'] || []);
+    ehentaiGroupBuilt = true;
+
+    // 同时把 powerfullz 自带的 E-Hentai 组换掉成员。
+    // 它默认挂 选择代理/香港节点/日本节点/美国节点 等通用组，会被 url-test
+    // 漂到已被限流的节点上；而 RULE-SET,EHentai 那条规则仍然指着它，
+    // 只改 e站 组会留下两套互相矛盾的出口选择。
+    var eGroups = config['proxy-groups'] || [];
+    for (var ei = 0; ei < eGroups.length; ei++) {
+      if (eGroups[ei] && eGroups[ei].name === 'E-Hentai') {
+        eGroups[ei].proxies = ehentaiMembers.slice();
+        break;
+      }
+    }
+    config['proxy-groups'] = eGroups;
+  }
+
+  // ============ 3.1.7) home-server：家庭内网 SOCKS5 接入 ============
+  // 源文件：mihomo-party 的 1ahomesrv01.yaml（v2，2026-11-15 实测通）。
+  // 那边是 YAML 覆写（+proxies / +proxy-groups / +rules 的追加语义），
+  // FlClash 只有 JS 入口，所以这里换成等价的写法：数组 push + 规则插到最前。
+  //
+  // 三条规则为什么必须压在所有规则最前面：
+  //   powerfullz 生成的规则第 4 条就是 'GEOIP,private,DIRECT,no-resolve'，
+  //   192.168.5.x 全落在这条上 —— 我的 /32 规则只要排在它后面就永远是 DIRECT，
+  //   等于没写。所以下面在 3.2.1 里把整块 unshift 进 myRules。
+  //   另外本机 LAN 和远端 LAN 都是 192.168.5.0/24，只有精确 /32 能定向；
+  //   千万不要用 192.168.5.0/24（会把自己整个网段劫到远端去）。
+  var HOME_SERVER_RULES = [
+    // 192.168.5.210 —— NAS 的 macvlan 跳板地址（2026-12-05 实测）
+    //   8282 EasyImage(302) / 16664 OpenList / 16665 Suwayomi(Jetty 12.1.12)
+    //   1880 Vaultwarden(Rocket) / 12345 Photopea(SimpleHTTP Python 3.9.25)
+    //   走 SOCKS5 时必须用这个地址：SOCKS5 跑在 iStoreOS macvlan 容器里，
+    //   Linux macvlan 到不了宿主机自己物理网卡 IP，访问 .110 一律失败。
+    'IP-CIDR,192.168.5.210/32,home-server,no-resolve',
+    // 192.168.5.30 —— OpenWrt 本体
+    //   22 ssh / 80 LuCI / 3000+443 AdGuard Home / 7890 代理(要认证) / 9090 Clash API
+    'IP-CIDR,192.168.5.30/32,home-server,no-resolve',
+    // 192.168.5.110 —— NAS 物理 IP。
+    // 2026-12-05 实测：经本节点访问一律 http_code=000（macvlan 限制，非配置错），
+    // 走 home-server 组等于必失败。所以这里只放行「内网直连」语义，
+    // 不挂 home-server；.210 才是经 SOCKS5 访问 NAS 服务的正确入口。
+    'IP-CIDR,192.168.5.110/32,DIRECT,no-resolve'
+  ];
+
+  // 节点：server 保持域名。实测（mihomo v1.19.32，本机复现）：
+  //   · wdpsmc.cn 只有 AAAA 240e:39c:e46:5bd0:6e1f:f7ff:fe8e:91e2 可达，
+  //     A 记录 182.148.116.246 是静默丢包；
+  //   · 内核 ipv6: false 时，即使 server 直接写 IPv6 字面量也会报
+  //     "dns resolve failed: ip version error" —— 所以 3.3 必须把 ipv6 打开。
+  // 家宽 IPv6 前缀随 PD 续租变化，改下面这行即可；也可换成注释掉的字面量：
+  //   var HOME_SERVER_SERVER = '240e:39c:e46:5bd0:6e1f:f7ff:fe8e:91e2';
+  var HOME_SERVER_SERVER = 'wdpsmc.cn';
+  var HOME_SERVER_NODE = 'home-server-node';
+  var HOME_SERVER_GROUP = 'home-server';
+
+  // 幂等：先剔除同名项再加，避免同一次会话里 apply 多轮把节点/组堆起来。
+  config.proxies = (config.proxies || []).filter(function (p) {
+    return p && p.name !== HOME_SERVER_NODE;
+  }).concat([{
+    name: HOME_SERVER_NODE,
+    type: 'socks5',
+    server: HOME_SERVER_SERVER,
+    port: 7788,
+    username: 'harry334421',
+    password: 'liuhao1Q!clash',
+    // 2026-12-05 实测更正：这台 SOCKS5 握手是正常的 —— 认证通过后返回
+    //   「SOCKS5 request granted」，UDP ASSOCIATE 也走真连接，
+    //   原先“回 0500 再真连”的观察是旧版本行为，已不成立。
+    // 仍然保留 udp: false：内网服务（OpenList/EasyImage/Suwayomi/Vaultwarden）
+    // 全是 TCP，关掉 UDP 少一条可能静默失败的分支，没有实际损失。
+    udp: false
+  }]);
+
+  config['proxy-groups'] = [{
+    name: HOME_SERVER_GROUP,
+    type: 'select',
+    proxies: [HOME_SERVER_NODE, 'DIRECT']
+  }].concat((config['proxy-groups'] || []).filter(function (g) {
+    return g && g.name !== HOME_SERVER_GROUP;
+  }));
 
   // ============ 3.2 规则：整块插到订阅规则之前（顺序即优先级）============
   var myRules = [
@@ -228,6 +351,17 @@ function main(config) {
   if (pximgMembers.length > 0) {
     myRules.unshift('DOMAIN-SUFFIX,pximg.net,pximg');
   }
+  // E-Hentai / ExHentai 主站与图床走 e站 组。
+  // hath.network 是 H@H 志愿者图床（详情页大图），ehgt.org 是官方静态资源。
+  // 只在组真的建起来时才加，避免规则指向不存在的组导致整份配置加载失败。
+  if (ehentaiGroupBuilt) {
+    myRules = [
+      'DOMAIN-SUFFIX,exhentai.org,e站',
+      'DOMAIN-SUFFIX,e-hentai.org,e站',
+      'DOMAIN-SUFFIX,hath.network,e站',
+      'DOMAIN-SUFFIX,ehgt.org,e站'
+    ].concat(myRules);
+  }
   // Twitch 六个域名显式指向上面的负载均衡组，压过 powerfullz 的 GEOSITE,twitch。
   // ttvnw.net 一条覆盖 usher / video-edge / apn11.playlist 全部取流域名。
   if (twitchMembers.length > 0) {
@@ -241,10 +375,20 @@ function main(config) {
     ].concat(myRules);
   }
 
+  // ============ 3.2.1) home-server 规则：压到 myRules 最前 ============
+  // 必须早于 powerfullz 的 'GEOIP,private,DIRECT,no-resolve'，也早于本块自己的
+  // 'GEOIP,CN,DIRECT' —— 后两条对 RFC1918 目的地都不指向 home-server。
+  myRules = HOME_SERVER_RULES.concat(myRules);
+
   config.rules = myRules.concat(config.rules || []);
 
   // ============ 3.3 内核项（别让客户端默认值顶掉）============
-  config.ipv6 = false;
+  // ipv6 必须是 true，不能沿用 false：home-server 的 SOCKS5 只有 AAAA 可达，
+  // 关掉之后内核会拒绝 IPv6 出站目标，实测报 "dns resolve failed: ip version error"，
+  // 节点直接连不上（连 server 写 IPv6 字面量也一样）。
+  // mihomo-party 那边能写 false 还照常工作，是因为 app 自己往生成的 config.yaml
+  // 里强制写了 ipv6: true；FlClash 不会替你覆盖，所以这里必须显式打开。
+  config.ipv6 = true;
   config['tcp-concurrent'] = true;
   config['find-process-mode'] = 'off';
 
@@ -300,3 +444,4 @@ function main(config) {
 
   return config;
 }
+

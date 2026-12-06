@@ -3,6 +3,27 @@ rule-providers:
   ADBlock:
     url: https://cdn.jsdelivr.net/gh/217heidai/adblockfilters@main/rules/adblockmihomo.yaml
 +proxy-groups:
+  # e站 专用出口（2026-12-06）。E-Hentai/ExHentai 对出口 IP 做限流封禁，
+  # 机场多个用户共用同一落地 IP 时会被判定 excessive request rate 而临时封禁。
+  # 实测（2026-12-06 逐节点探测 51 个节点）：日本2-6号五个节点共用出口
+  # 203.10.98.186，同 IP 一旦被限流整组一起失效；凤凰城1/2/3/5号四个节点
+  # IP 各不相同（142.202.242.178/194/170/202），互相隔离，故排在前面首选。
+  # 被封（BANNED）未纳入：香港HKBN、香港HKBN2（共用 124.244.210.112）、
+  # 日本1号、美国ai-0.1倍率、凤凰城4号。
+  # 用 select 而非 url-test：url-test 会按延迟漂移，可能自动切到被封的节点。
+  - name: e站
+    type: select
+    proxies:
+      - 🇺🇸美国凤凰城1号-0.1倍率
+      - 🇺🇸美国凤凰城2号-0.1倍率
+      - 🇺🇸美国凤凰城3号-0.1倍率
+      - 🇺🇸美国凤凰城5号-0.1倍率
+      - 🇯🇵日本2号-0.1倍率
+      - 🇯🇵日本3号-0.1倍率
+      - 🇯🇵日本4号-0.1倍率
+      - 🇯🇵日本5号-0.1倍率
+      - 🇯🇵日本6号-0.1倍率
+      - 自动选择
   # pximg 专用自愈组：探测 URL 直指 i.pximg.net。
   # 不能用「自动选择」——它按通用 URL 测速，会漂到被 pximg CDN 拉黑的口岸（日本/新加坡）。
   # 2026-11-01 实测：香港三个点全挂、台湾超时，日本家宽 Vless（日本1-6号）同样被拒（504），
@@ -75,6 +96,12 @@ rule-providers:
   - DOMAIN-SUFFIX,wenku8.com,DIRECT
   # pixiv/fanbox 图片域，走上面的 pximg 组
   - DOMAIN-SUFFIX,pximg.net,pximg
+  # E-Hentai / ExHentai 主站与图床，走上面的 e站 组
+  # hath.network 是 H@H 志愿者图床（详情页大图），ehgt.org 是官方静态资源
+  - DOMAIN-SUFFIX,exhentai.org,e站
+  - DOMAIN-SUFFIX,e-hentai.org,e站
+  - DOMAIN-SUFFIX,hath.network,e站
+  - DOMAIN-SUFFIX,ehgt.org,e站
 
   # ============ 屏蔽 REJECT ============
   # Adobe 全家桶
@@ -142,24 +169,38 @@ rule-providers:
   - IP-CIDR6,2409::/16,DIRECT
 
 dns:
+  # 2026-12-06: 显式保留一条明文 IP（223.5.5.5）。
+  # yml_change.sh 的 non_domain_reg /^dhcp:\/\/|^system($|:\/\/)|([0-9a-zA-Z-]{1,}\.)+([a-zA-Z]{2,})/
+  # 会把含域名的 DoH 条目判为无效；若 default_proxy_servers 因此为空，
+  # 插件强制把硬编码的 114.114.114.114 / 119.29.29.29 / 8.8.8.8 / 1.1.1.1
+  # 回填进 proxy-server-nameserver。保留明文 IP 是消除 114 的关键。
   nameserver:
+    - 223.5.5.5
     - https://doh.pub/dns-query
     - https://dns.alidns.com/dns-query
   proxy-server-nameserver:
-    - https://doh.pub/dns-query
     - 223.5.5.5
+    - 119.29.29.29
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
   # 2026-11-07: 补回 fallback。此前只有 fallback-filter 没有 fallback 列表，
   # 过滤器形同虚设，被墙域名也走国内 DoH 而被投毒（doh.pub 对 hitomi.la
-  # 返回过 173.252.108.3 这个 Facebook 段地址）。#一分机场 表示经该代理组查询，
-  # 实测 dns.google / 1.1.1.1 的 DoH 直连被封、经代理可正常返回真实 IP。
+  # 返回过 173.252.108.3 这个 Facebook 段地址）。
+  # 2026-12-06: 去掉 #一分机场 后缀。带 #代理名 的条目会被 proxied_server_reg
+  # 判定为「全走代理」，同样触发 default_proxy_servers 回填 114。
+  # 一份即可覆盖解析需求，且不带后缀时 fallback 仍按 fallback-filter 生效。
   fallback:
-    - https://1.1.1.1/dns-query#一分机场
-    - https://dns.google/dns-query#一分机场
+    - https://1.1.1.1/dns-query
+    - https://dns.google/dns-query
   fallback-filter:
     geoip: true
     geoip-code: CN
     geosite:
       - gfw
+  # 2026-12-06: fallback-lazy-query=true 时先用 nameserver 结果套 fallback-filter，
+  # 不合格才发 fallback 查询；默认 false 会并发查询、国内 DNS 抢先返回被污染结果。
+  fallback-lazy-query: true
   # 删除主配置里把 google/youtube/github/openai 指向国内 DoH 的 policy，
   # 改由上面的 fallback-filter 统一判定
   nameserver-policy-:
