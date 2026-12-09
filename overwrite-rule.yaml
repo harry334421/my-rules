@@ -1,208 +1,40 @@
-# 只改 url，type/behavior/format/interval/path 由递归合并保留
-rule-providers:
-  ADBlock:
-    url: https://cdn.jsdelivr.net/gh/217heidai/adblockfilters@main/rules/adblockmihomo.yaml
-+proxy-groups:
-  # e站 专用出口（2026-12-06）。E-Hentai/ExHentai 对出口 IP 做限流封禁，
-  # 机场多个用户共用同一落地 IP 时会被判定 excessive request rate 而临时封禁。
-  # 实测（2026-12-06 逐节点探测 51 个节点）：日本2-6号五个节点共用出口
-  # 203.10.98.186，同 IP 一旦被限流整组一起失效；凤凰城1/2/3/5号四个节点
-  # IP 各不相同（142.202.242.178/194/170/202），互相隔离，故排在前面首选。
-  # 被封（BANNED）未纳入：香港HKBN、香港HKBN2（共用 124.244.210.112）、
-  # 日本1号、美国ai-0.1倍率、凤凰城4号。
-  # 用 select 而非 url-test：url-test 会按延迟漂移，可能自动切到被封的节点。
-  - name: e站
-    type: select
-    proxies:
-      - 🇺🇸美国凤凰城1号-0.1倍率
-      - 🇺🇸美国凤凰城2号-0.1倍率
-      - 🇺🇸美国凤凰城3号-0.1倍率
-      - 🇺🇸美国凤凰城5号-0.1倍率
-      - 🇯🇵日本2号-0.1倍率
-      - 🇯🇵日本3号-0.1倍率
-      - 🇯🇵日本4号-0.1倍率
-      - 🇯🇵日本5号-0.1倍率
-      - 🇯🇵日本6号-0.1倍率
-      - 自动选择
-  # pximg 专用自愈组：探测 URL 直指 i.pximg.net。
-  # 不能用「自动选择」——它按通用 URL 测速，会漂到被 pximg CDN 拉黑的口岸（日本/新加坡）。
-  # 2026-11-01 实测：香港三个点全挂、台湾超时，日本家宽 Vless（日本1-6号）同样被拒（504），
-  # 但 AWS日本4号 196ms、美国1号 323ms 可通，故补入这两个兜底出口。
-  - name: pximg
-    type: url-test
-    url: https://i.pximg.net/
-    interval: 300
-    tolerance: 100
-    proxies:
-      - 🇹🇼台湾
-      - 🇭🇰香港家宽专线
-      - 🇭🇰香港HKBN
-      - 🇭🇰香港HKBN2
-      - 🇯🇵AWS日本4号
-      - 🇺🇸美国1号-0.1倍率
-  # Twitch 直播负载均衡组。
-  # 单个节点对单条 TCP 限速约 2.5 Mbps，而 720p 档位就要 2.55 Mbps，卡在临界线上；
-  # 同批分片多连接并发可达 11+ Mbps，说明总带宽够、瓶颈是单流 QoS。
-  # round-robin 让不同分片落到不同节点，把多个节点的单流带宽叠加。
-  # 探测 URL 必须返回 200：usher.ttvnw.net 裸 GET 是 403，会让整组被判不健康而失效。
-  #
-  # 成员用 include-all + filter 动态筛，不写死节点名：
-  # 写死的话换机场或订阅改名后整组变空，而下面六条规则仍然指着它，Twitch 直接断。
-  # filter 的值刻意不含竖线 —— OpenClash 生成配置时走 shell eval，`|` 会被当管道吃掉，
-  # 导致 filter 整键丢失、include-all 反把全部节点（含美国）拉进来。
-  # 节点名不含「香港」二字时（例如 HK-01），把下面这行改成 HK，同样别带竖线。
-  # 关键词与 flclash-override.js 的 TWITCH_KEYWORDS 保持一致，改一处要同步另一处。
-  - name: Twitch-LB
-    type: load-balance
-    url: https://static.twitchcdn.net/config/settings.js
-    interval: 300
-    strategy: round-robin
-    include-all: true
-    filter: "香港"
-+rules:
-  # Nexon / MapleStory（必须最优先，靠 +rules 前置生效）
-  # 账号是 North America / GMS Classic：DIRECT（中国 IP）→ forbidden 黑屏；日本节点 → 锁区
-  - DOMAIN-SUFFIX,nexon.com,美国节点
-  - DOMAIN-SUFFIX,nexon.net,美国节点
-  - DOMAIN-SUFFIX,nexon.io,美国节点
-  - DOMAIN-SUFFIX,nexoncdn.com,美国节点
-  - DOMAIN-SUFFIX,nexonstatic.com,美国节点
-  - DOMAIN-SUFFIX,maplestory.com,美国节点
-  - DOMAIN-SUFFIX,maplestory.net,美国节点
-  - DOMAIN-SUFFIX,maplestoryworlds.com,美国节点
-  # ---- Twitch 直播（走上面的 Twitch 负载均衡组）----
-  # ttvnw.net 覆盖 usher / video-edge / apn11.playlist 等全部取流域名。
-  - DOMAIN-SUFFIX,twitch.tv,Twitch-LB
-  - DOMAIN-SUFFIX,ttvnw.net,Twitch-LB
-  - DOMAIN-SUFFIX,twitchcdn.net,Twitch-LB
-  - DOMAIN-SUFFIX,jtvnw.net,Twitch-LB
-  - DOMAIN-SUFFIX,twitchsvc.net,Twitch-LB
-  - DOMAIN-SUFFIX,ext-twitch.tv,Twitch-LB
-  # 游戏本体 + 反作弊进程 DIRECT（不代理，交给 UU）
-  - PROCESS-NAME,MapleStory.exe,DIRECT
-  - PROCESS-NAME,MapleStory_Classic.exe,DIRECT
-  - PROCESS-NAME,Launcher.dat,DIRECT
-  - PROCESS-NAME,BlackCipher.exe,DIRECT
-  - PROCESS-NAME,BlackCipher64.exe,DIRECT
-  - PROCESS-NAME,NexonSecurity.exe,DIRECT
+[Overwrite]
+# ============================================================================
+# harry334421/my-rules —— OpenClash 覆写规则（新版语法）
+#
+# 2026-12-10 重构。旧版用 [YAML] 段 + "+proxy-groups"/"+rules" 操作符，
+# 该套操作符随 OpenClash 0.47.075 的 YAML.rb 重写被移除，只有
+# [Overwrite] 段 + ruby_* 函数可用。
+#
+# 为什么拆成多个文件而不是单文件内联：
+#   ruby_arr_insert_arr / ruby_arr_insert_hash 这两个「内联数据」函数，
+#   内部走 Ruby 的 Hash 字面量，键是 Symbol；YAML.dump 落盘后会变成
+#   `:name: xxx`，mihomo 无法解析该组（实测：组名读出为空、规则失效）。
+#   只有 ruby_arr_add_file 从 YAML 文件读取时才产生字符串键。
+#   因此组/规则数据必须放外部 .yaml，本文件只做入口与调度。
+#
+# 依赖文件（同仓库，需一并部署到 /etc/openclash/overwrite/）：
+#   aux-groups.yaml   代理组
+#   aux-rules.yaml    分流规则
+#   aux-dns.yaml      DNS
+#   aux-fakeip.yaml   fake-ip 白名单
+#
+# 部署方式（二选一）：
+#   A. 手动：把五个文件一起放进 /etc/openclash/overwrite/
+#   B. 远程：见文件末尾注释，OpenClash 的覆写条目支持 http 型拉取，
+#      但 aux-* 仍需本地存在，因为 ruby_* 读的是本地路径。
+# ============================================================================
 
-  # ============ 直连 DIRECT ============
-  - DOMAIN-SUFFIX,2go2.top,DIRECT
-  - DOMAIN-SUFFIX,adblockplus.dev,DIRECT
-  - DOMAIN-SUFFIX,asus.com,DIRECT
-  - DOMAIN-SUFFIX,diplnk.com,DIRECT
-  - DOMAIN-SUFFIX,wdpsmc.cn,DIRECT
-  - DOMAIN-SUFFIX,wenku8.net,DIRECT
-  - DOMAIN-SUFFIX,wenku8.com,DIRECT
-  # pixiv/fanbox 图片域，走上面的 pximg 组
-  - DOMAIN-SUFFIX,pximg.net,pximg
-  # E-Hentai / ExHentai 主站与图床，走上面的 e站 组
-  # hath.network 是 H@H 志愿者图床（详情页大图），ehgt.org 是官方静态资源
-  - DOMAIN-SUFFIX,exhentai.org,e站
-  - DOMAIN-SUFFIX,e-hentai.org,e站
-  - DOMAIN-SUFFIX,hath.network,e站
-  - DOMAIN-SUFFIX,ehgt.org,e站
+# 代理组：插入到 proxy-groups 头部（idx=0），保证规则引用前组已存在
+ruby_arr_add_file "$CONFIG_FILE" "['proxy-groups']" "0" "/etc/openclash/overwrite/aux-groups.yaml" "['groups']"
 
-  # ============ 屏蔽 REJECT ============
-  # Adobe 全家桶
-  - DOMAIN-SUFFIX,adobe.com,REJECT
-  - DOMAIN-SUFFIX,adobe.io,REJECT
-  - DOMAIN-SUFFIX,adobelogin.com,REJECT
-  - DOMAIN-SUFFIX,adobegenuine.com,REJECT
-  - DOMAIN-SUFFIX,tly.bet,REJECT
-  # 广告域名
-  - DOMAIN-SUFFIX,doubleclick.net,REJECT
-  - DOMAIN-SUFFIX,smartadserver.com,REJECT
-  - DOMAIN-SUFFIX,equativ.com,REJECT
-  - DOMAIN-SUFFIX,casalemedia.com,REJECT
+# 分流规则：全部前置插入。顺序即优先级，AI 必须排在 GEOIP/域名通配之前，
+# 否则 gemini.google.com 会被 DomainKeyword(google) 抢走送给日本节点
+ruby_arr_head_add_file "$CONFIG_FILE" "['rules']" "/etc/openclash/overwrite/aux-rules.yaml" "['rules']"
 
-  # ============ PCDN（防偷跑上行）============
-  # 通用 CDN
-  - DOMAIN-SUFFIX,bsccdn.net,REJECT
-  - DOMAIN-SUFFIX,gjfzpt.cn,REJECT
-  - DOMAIN-SUFFIX,jomodns.cn,REJECT
-  - DOMAIN-SUFFIX,kuiniuca.com,REJECT
-  - DOMAIN-SUFFIX,pkoplink.com,REJECT
-  - DOMAIN-SUFFIX,saxysec.com,REJECT
-  - DOMAIN-SUFFIX,szbdyd.com,REJECT
-  - DOMAIN-SUFFIX,uhabo.com,REJECT
-  - DOMAIN-SUFFIX,xycdn.com,REJECT
-  # 视频平台
-  - DOMAIN-SUFFIX,mcdn.bilivideo.cn,REJECT
-  - DOMAIN-SUFFIX,mcdn.bilivideo.com,REJECT
-  - DOMAIN-SUFFIX,onethingpcs.com,REJECT
-  - DOMAIN-SUFFIX,pcdn.xmcdn.com,REJECT
-  - DOMAIN-SUFFIX,tpa-hcdn.iqiyi.com,REJECT
-  # P2P 节点发现
-  - DOMAIN-SUFFIX,p2p.huya.com,REJECT
-  - DOMAIN-SUFFIX,p2p.qq.com,REJECT
-  - DOMAIN-SUFFIX,p2ptun.qq.com,REJECT
-  - DOMAIN-SUFFIX,p2pupdate.gamedl.qq.com,REJECT
-  - DOMAIN-SUFFIX,p2pupgrade.gamedl.qq.com,REJECT
-  - DOMAIN-SUFFIX,pcdn.yximgs.com,REJECT
-  - DOMAIN-SUFFIX,stun.hitv.com,REJECT
-  # 斗鱼
-  - DOMAIN-SUFFIX,stun.douyucdn.cn,REJECT
-  - DOMAIN-SUFFIX,stun1.douyucdn.cn,REJECT
-  - DOMAIN-SUFFIX,dyp2p-ali.douyucdn.cn,REJECT
-  - DOMAIN-SUFFIX,dyp2p-hw.douyucdn.cn,REJECT
-  - DOMAIN-SUFFIX,p2p-ali.douyucdn.cn,REJECT
-  - DOMAIN-SUFFIX,p2pchunk-hw.douyucdn.cn,REJECT
-  - DOMAIN-SUFFIX,p2pchunk-table.douyucdn.cn,REJECT
-  - DOMAIN-SUFFIX,p2pchunk-ws.douyucdn.cn,REJECT
-  - DOMAIN-SUFFIX,p2perrorlog.douyucdn.cn,REJECT
-  - DOMAIN-SUFFIX,p2plive-ali.douyucdn.cn,REJECT
-  - DOMAIN-SUFFIX,p2plive-ws.douyucdn.cn,REJECT
-  - DOMAIN-SUFFIX,p2plog.douyucdn.cn,REJECT
-  - DOMAIN-SUFFIX,p2pvod-ws.douyucdn.cn,REJECT
+# DNS：整体覆盖订阅里的 DNS 段
+ruby_merge "$CONFIG_FILE" "['dns']" "/etc/openclash/overwrite/aux-dns.yaml" "['dns']"
 
-  # 注：PROCESS-NAME 只匹配路由器自身进程。
-  # QQ.exe / TeamSpeak.exe / Photoshop.exe 跑在局域网 PC 上，
-  # 旁路由的 Clash 看不到这些进程名，写了也不会命中。
-  # - PROCESS-NAME,QQ.exe,DIRECT
-  # - PROCESS-NAME,TeamSpeak.exe,DIRECT
-  # - PROCESS-NAME,Photoshop.exe,REJECT
-
-  # ============ 兜底规则（务必放最后）============
-  - IP-CIDR6,240e::/16,DIRECT
-  - IP-CIDR6,2408::/16,DIRECT
-  - IP-CIDR6,2409::/16,DIRECT
-
-dns:
-  # 2026-12-06: 显式保留一条明文 IP（223.5.5.5）。
-  # yml_change.sh 的 non_domain_reg /^dhcp:\/\/|^system($|:\/\/)|([0-9a-zA-Z-]{1,}\.)+([a-zA-Z]{2,})/
-  # 会把含域名的 DoH 条目判为无效；若 default_proxy_servers 因此为空，
-  # 插件强制把硬编码的 114.114.114.114 / 119.29.29.29 / 8.8.8.8 / 1.1.1.1
-  # 回填进 proxy-server-nameserver。保留明文 IP 是消除 114 的关键。
-  nameserver:
-    - 223.5.5.5
-    - https://doh.pub/dns-query
-    - https://dns.alidns.com/dns-query
-  proxy-server-nameserver:
-    - 223.5.5.5
-    - 119.29.29.29
-  default-nameserver:
-    - 223.5.5.5
-    - 119.29.29.29
-  # 2026-11-07: 补回 fallback。此前只有 fallback-filter 没有 fallback 列表，
-  # 过滤器形同虚设，被墙域名也走国内 DoH 而被投毒（doh.pub 对 hitomi.la
-  # 返回过 173.252.108.3 这个 Facebook 段地址）。
-  # 2026-12-06: 去掉 #一分机场 后缀。带 #代理名 的条目会被 proxied_server_reg
-  # 判定为「全走代理」，同样触发 default_proxy_servers 回填 114。
-  # 一份即可覆盖解析需求，且不带后缀时 fallback 仍按 fallback-filter 生效。
-  fallback:
-    - https://1.1.1.1/dns-query
-    - https://dns.google/dns-query
-  fallback-filter:
-    geoip: true
-    geoip-code: CN
-    geosite:
-      - gfw
-  # 2026-12-06: fallback-lazy-query=true 时先用 nameserver 结果套 fallback-filter，
-  # 不合格才发 fallback 查询；默认 false 会并发查询、国内 DNS 抢先返回被污染结果。
-  fallback-lazy-query: true
-  # 删除主配置里把 google/youtube/github/openai 指向国内 DoH 的 policy，
-  # 改由上面的 fallback-filter 统一判定
-  nameserver-policy-:
-  +fake-ip-filter:
-    - +.wdpsmc.cn
+# fake-ip 白名单：wdpsmc.cn 下的 NAS 服务只有 AAAA 可达，
+# 走 fake-ip 拿不到真实 IPv6 会连不上
+ruby_arr_head_add_file "$CONFIG_FILE" "['dns']['fake-ip-filter']" "/etc/openclash/overwrite/aux-fakeip.yaml" "['list']"

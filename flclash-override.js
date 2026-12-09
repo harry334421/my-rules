@@ -258,8 +258,11 @@ function main(config) {
     type: 'socks5',
     server: HOME_SERVER_SERVER,
     port: 7788,
-    username: 'harry334421',
-    password: 'liuhao1Q!clash',
+    // 2026-12-10 脱敏：本文件托管在公开仓库，凭据不再硬编码。
+    // 使用前把自己本地的占位符替换成真实值（本地的 flclash-override.js
+    // 副本不受影响，可继续写真实凭据；推送前务必确认不要带上。）
+    username: '__SOCKS5_USERNAME__',
+    password: '__SOCKS5_PASSWORD__',
     // 2026-12-05 实测更正：这台 SOCKS5 握手是正常的 —— 认证通过后返回
     //   「SOCKS5 request granted」，UDP ASSOCIATE 也走真连接，
     //   原先“回 0500 再真连”的观察是旧版本行为，已不成立。
