@@ -1,0 +1,248 @@
+# ============================================================================
+# Clash Party 覆写（YAML 版）—— 2026-12-10
+#
+# 用法：Clash Party → 覆写 → 新建 YAML 覆写，粘贴本文件内容（或导入 raw 链接），
+#       再到「订阅管理」→ 目标订阅「编辑信息」→ 覆写，绑定本文件。
+#
+# 合并语义（官方文档）：
+#   key            嵌套对象递归合并
+#   key!           整体替换，不合并
+#   +key           数组前置插入（插到已有内容之前）
+#   key+           数组后置追加
+#
+# 本文件假设：订阅为「一分机场」，节点名与本机一致（凤凰城1-5号等）。
+# 若某天节点改名，proxy-groups 里引用不到会导致整份配置加载失败 ——
+# 届时把对应组删掉，或改成 include-all + filter 的写法。
+# ============================================================================
+
+# ---------------------------------------------------------------------------
+# 代理组：前置插入，保证规则引用时组已存在
+# ---------------------------------------------------------------------------
++proxy-groups:
+  # AI 专用出口。
+  # Google 对 Gemini 的地区判定按出口 IP 走：日本出口会直接提示
+  # 「Gemini 目前不支持你所在的地区」。凤凰城 1-5 号实测为真实美国 IP
+  # （142.202.242.178/194/170/186/202，1GSERVERS），
+  # gemini.google.com 与 chatgpt.com 均返回 200。
+  # 用 select 而非 url-test：AI 站点要的是稳定同一地区，不要按延迟漂移。
+  - name: Gemini
+    type: select
+    proxies:
+      - 🇺🇸美国凤凰城1号-0.1倍率
+      - 🇺🇸美国凤凰城2号-0.1倍率
+      - 🇺🇸美国凤凰城3号-0.1倍率
+      - 🇺🇸美国凤凰城4号-0.1倍率
+      - 🇺🇸美国凤凰城5号-0.1倍率
+  - name: Claude
+    type: select
+    proxies:
+      - 🇺🇸美国凤凰城1号-0.1倍率
+      - 🇺🇸美国凤凰城2号-0.1倍率
+      - 🇺🇸美国凤凰城3号-0.1倍率
+      - 🇺🇸美国凤凰城4号-0.1倍率
+      - 🇺🇸美国凤凰城5号-0.1倍率
+  - name: ChatGPT
+    type: select
+    proxies:
+      - 🇺🇸美国凤凰城1号-0.1倍率
+      - 🇺🇸美国凤凰城2号-0.1倍率
+      - 🇺🇸美国凤凰城3号-0.1倍率
+      - 🇺🇸美国凤凰城4号-0.1倍率
+      - 🇺🇸美国凤凰城5号-0.1倍率
+  # E-Hentai 专用出口。
+  # 该站对出口 IP 限流：机场多用户共用同一落地 IP 会被判 excessive request rate。
+  # 日本2-6号五个节点共用出口 203.10.98.186，一旦被限流整组失效；
+  # 凤凰城四个节点 IP 各自独立，互相隔离，故排前面首选。
+  # 用 select：url-test 按延迟漂移，可能自动切到已被封的节点。
+  - name: e站
+    type: select
+    proxies:
+      - 🇺🇸美国凤凰城1号-0.1倍率
+      - 🇺🇸美国凤凰城2号-0.1倍率
+      - 🇺🇸美国凤凰城3号-0.1倍率
+      - 🇺🇸美国凤凰城5号-0.1倍率
+      - 🇯🇵日本2号-0.1倍率
+      - 🇯🇵日本3号-0.1倍率
+      - 🇯🇵日本4号-0.1倍率
+      - 🇯🇵日本5号-0.1倍率
+      - 🇯🇵日本6号-0.1倍率
+      - 自动选择
+  # pximg 专用自愈组：探测 URL 直指 i.pximg.net。
+  # 不能用通用测速组——会漂到被 pixiv CDN 拉黑的口岸。
+  - name: pximg
+    type: url-test
+    url: https://i.pximg.net/
+    interval: 300
+    tolerance: 100
+    proxies:
+      - 🇹🇼台湾
+      - 🇭🇰香港家宽专线
+      - 🇭🇰香港HKBN
+      - 🇭🇰香港HKBN2
+      - 🇯🇵AWS日本4号
+      - 🇺🇸美国1号-0.1倍率
+
+# ---------------------------------------------------------------------------
+# 分流规则：前置插入，顺序即优先级
+# AI 必须排在 GEOIP / 域名通配之前，否则 gemini.google.com 会被
+# google 通配抓走送给日本节点。
+# ---------------------------------------------------------------------------
++rules:
+  # ---- Gemini / Google AI ----
+  - DOMAIN-SUFFIX,gemini.google.com,Gemini
+  - DOMAIN-SUFFIX,gemini.gstatic.com,Gemini
+  - DOMAIN-SUFFIX,generativelanguage.googleapis.com,Gemini
+  - DOMAIN-SUFFIX,aistudio.google.com,Gemini
+  - DOMAIN-SUFFIX,bard.google.com,Gemini
+  - DOMAIN-SUFFIX,makersuite.google.com,Gemini
+  - DOMAIN-SUFFIX,notebooklm.google.com,Gemini
+  - DOMAIN-SUFFIX,ai.google.dev,Gemini
+  - DOMAIN-SUFFIX,deepmind.google,Gemini
+  - DOMAIN-SUFFIX,deepmind.com,Gemini
+  # Gemini 页面实际后端依赖的 Google 子域。只加主域会导致
+  # 「主域走美国、子域走日本」，Google 地区判定照样否决。
+  - DOMAIN-SUFFIX,clients6.google.com,Gemini
+  - DOMAIN-SUFFIX,ogs.google.com,Gemini
+  - DOMAIN-SUFFIX,withgoogle.com,Gemini
+  - DOMAIN-SUFFIX,gstatic.com,Gemini
+  - DOMAIN-SUFFIX,googleusercontent.com,Gemini
+  - DOMAIN-SUFFIX,googleapis.com,Gemini
+  - DOMAIN-SUFFIX,gvt1.com,Gemini
+  - DOMAIN-SUFFIX,gvt2.com,Gemini
+  # ---- Claude ----
+  - DOMAIN-SUFFIX,claude.ai,Claude
+  - DOMAIN-SUFFIX,anthropic.com,Claude
+  - DOMAIN-SUFFIX,claudeusercontent.com,Claude
+  # ---- ChatGPT ----
+  - DOMAIN-SUFFIX,chatgpt.com,ChatGPT
+  - DOMAIN-SUFFIX,chat.openai.com,ChatGPT
+  - DOMAIN-SUFFIX,openai.com,ChatGPT
+  - DOMAIN-SUFFIX,oaistatic.com,ChatGPT
+  - DOMAIN-SUFFIX,oaiusercontent.com,ChatGPT
+  - DOMAIN-SUFFIX,sora.com,ChatGPT
+  # ---- 直连 ----
+  - DOMAIN-SUFFIX,2go2.top,DIRECT
+  - DOMAIN-SUFFIX,adblockplus.dev,DIRECT
+  - DOMAIN-SUFFIX,asus.com,DIRECT
+  - DOMAIN-SUFFIX,diplnk.com,DIRECT
+  - DOMAIN-SUFFIX,wdpsmc.cn,DIRECT
+  - DOMAIN-SUFFIX,wenku8.net,DIRECT
+  - DOMAIN-SUFFIX,wenku8.com,DIRECT
+  # ---- pximg 图片域 ----
+  - DOMAIN-SUFFIX,pximg.net,pximg
+  # ---- E-Hentai 系 ----
+  # hath.network 是 H@H 志愿者图床（详情页大图），ehgt.org 是官方静态资源
+  - DOMAIN-SUFFIX,exhentai.org,e站
+  - DOMAIN-SUFFIX,e-hentai.org,e站
+  - DOMAIN-SUFFIX,hath.network,e站
+  - DOMAIN-SUFFIX,ehgt.org,e站
+  # ---- 广告拦截 ----
+  - DOMAIN-SUFFIX,adobe.com,REJECT
+  - DOMAIN-SUFFIX,adobe.io,REJECT
+  - DOMAIN-SUFFIX,adobelogin.com,REJECT
+  - DOMAIN-SUFFIX,adobegenuine.com,REJECT
+  - DOMAIN-SUFFIX,tly.bet,REJECT
+  - DOMAIN-SUFFIX,doubleclick.net,REJECT
+  - DOMAIN-SUFFIX,smartadserver.com,REJECT
+  - DOMAIN-SUFFIX,equativ.com,REJECT
+  - DOMAIN-SUFFIX,casalemedia.com,REJECT
+  # ---- PCDN（防偷跑上行）----
+  - DOMAIN-SUFFIX,bsccdn.net,REJECT
+  - DOMAIN-SUFFIX,gjfzpt.cn,REJECT
+  - DOMAIN-SUFFIX,jomodns.cn,REJECT
+  - DOMAIN-SUFFIX,kuiniuca.com,REJECT
+  - DOMAIN-SUFFIX,pkoplink.com,REJECT
+  - DOMAIN-SUFFIX,saxysec.com,REJECT
+  - DOMAIN-SUFFIX,szbdyd.com,REJECT
+  - DOMAIN-SUFFIX,uhabo.com,REJECT
+  - DOMAIN-SUFFIX,xycdn.net,REJECT
+  # ---- 视频平台 PCDN ----
+  - DOMAIN-SUFFIX,mcdn.bilivideo.cn,REJECT
+  - DOMAIN-SUFFIX,mcdn.bilivideo.com,REJECT
+  - DOMAIN-SUFFIX,onethingpcs.com,REJECT
+  - DOMAIN-SUFFIX,pcdn.xmcdn.com,REJECT
+  - DOMAIN-SUFFIX,tpa-hcdn.iqiyi.com,REJECT
+  # ---- 直播 P2P 节点发现 ----
+  - DOMAIN-SUFFIX,p2p.huya.com,REJECT
+  - DOMAIN-SUFFIX,p2p.qq.com,REJECT
+  - DOMAIN-SUFFIX,p2ptun.qq.com,REJECT
+  - DOMAIN-SUFFIX,p2pupdate.gamedl.qq.com,REJECT
+  - DOMAIN-SUFFIX,p2pupgrade.gamedl.qq.com,REJECT
+  - DOMAIN-SUFFIX,pcdn.yximgs.com,REJECT
+  - DOMAIN-SUFFIX,stun.hitv.com,REJECT
+  # ---- 斗鱼 P2P ----
+  - DOMAIN-SUFFIX,stun.douyucdn.cn,REJECT
+  - DOMAIN-SUFFIX,stun1.douyucdn.cn,REJECT
+  - DOMAIN-SUFFIX,dyp2p-ali.douyucdn.cn,REJECT
+  - DOMAIN-SUFFIX,dyp2p-hw.douyucdn.cn,REJECT
+  - DOMAIN-SUFFIX,p2p-ali.douyucdn.cn,REJECT
+  - DOMAIN-SUFFIX,p2pchunk-hw.douyucdn.cn,REJECT
+  - DOMAIN-SUFFIX,p2pchunk-table.douyucdn.cn,REJECT
+  - DOMAIN-SUFFIX,p2pchunk-ws.douyucdn.cn,REJECT
+  - DOMAIN-SUFFIX,p2perrorlog.douyucdn.cn,REJECT
+  - DOMAIN-SUFFIX,p2plive-ali.douyucdn.cn,REJECT
+  - DOMAIN-SUFFIX,p2plive-ws.douyucdn.cn,REJECT
+  - DOMAIN-SUFFIX,p2plog.douyucdn.cn,REJECT
+  - DOMAIN-SUFFIX,p2pvod-ws.douyucdn.cn,REJECT
+
+# 说明：这里刻意不加 IP-CIDR6,240e::/16 / 2408::/16 / 2409::/16。
+# 那三条会把整个中国电信/联通/移动 IPv6 段直接放行，而 e-hentai.org 的 CDN
+# 含 240e 段，导致该站点被误判为直连而访问失败（实测返回 000）。
+# 国内 IPv6 交给订阅自带的 GEOIP,CN 判定即可。
+
+# ---------------------------------------------------------------------------
+# DNS
+# 用 dns! 整体替换而不是递归合并：订阅里的 nameserver-policy 常把
+# google/openai 指向国内 DoH，正是 Google 系被投毒的根源
+# （实测 www.google.com 会被解析到 31.13.92.37 等 Facebook 段地址）。
+# fallback 必须带 #组名 走代理查询：DoH 直连在国内被投毒或不可达。
+# ---------------------------------------------------------------------------
+dns!:
+  enable: true
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver:
+    - 223.5.5.5
+    - https://doh.pub/dns-query
+    - https://dns.alidns.com/dns-query
+  proxy-server-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  fallback:
+    - https://1.1.1.1/dns-query#Gemini
+    - https://dns.google/dns-query#Gemini
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+    geosite:
+      - gfw
+  fallback-lazy-query: true
+  # 按「解析出口 = 连接出口」原则分组，避免 DNS 走日本、连接走美国
+  # 的双出口不一致（Google 地区判定对此敏感）。
+  nameserver-policy:
+    +.google.com: https://1.1.1.1/dns-query#Gemini
+    +.googleapis.com: https://1.1.1.1/dns-query#Gemini
+    +.googleapis.cn: https://doh.pub/dns-query
+    +.googlevideo.com: https://1.1.1.1/dns-query#Gemini
+    +.gstatic.com: https://1.1.1.1/dns-query#Gemini
+    +.youtube.com: https://1.1.1.1/dns-query#Gemini
+    +.youtu.be: https://1.1.1.1/dns-query#Gemini
+    +.openai.com: https://1.1.1.1/dns-query#ChatGPT
+    +.chatgpt.com: https://1.1.1.1/dns-query#ChatGPT
+    +.anthropic.com: https://1.1.1.1/dns-query#Claude
+    +.claude.ai: https://1.1.1.1/dns-query#Claude
+  # wdpsmc.cn 下的 NAS 服务只有 AAAA 可达，走 fake-ip 拿不到真实 IPv6 会连不上。
+  # 只影响这一台电脑；不需要家里 NAS 的话可以删掉这两行。
+  fake-ip-filter:
+    - "+.wdpsmc.cn"
+
+# ---------------------------------------------------------------------------
+# 内核项
+# ipv6 必须打开：DNS 里开了 ipv6 而内核关掉会导致 IPv6 目标解析失败。
+# ---------------------------------------------------------------------------
+ipv6: true
+tcp-concurrent: true

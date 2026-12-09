@@ -211,6 +211,54 @@ function main(config) {
     config['proxy-groups'] = eGroups;
   }
 
+  // ============ 3.1.6c) AI 专用出口（Gemini / Claude / ChatGPT）============
+  // 2026-12-10 新增。背景：powerfullz 自带的「AI服务」组默认挂 defaultProxies
+  // （= 全部节点），实测会被 url-test 漂到日本节点，而 Google 对 Gemini 的地区
+  // 判定按出口 IP 走：日本出口会直接提示「Gemini 目前不支持你所在的地区」。
+  // 凤阸城 1-5 号实测出口为真实美国 IP（142.202.242.178/194/170/186/202，
+  // 1GSERVERS），访问 gemini.google.com 与 chatgpt.com 均返回 200。
+  // 用 select 而非 url-test：AI 站点要的是稳定同一地区，不要按延迟漂移。
+  // 顺序与 overwrite-rule.yaml 的 AI 四组保持一致，改一处要同步另一处。
+  var AI_CANDIDATES = [
+    '🇺🇸美国凤凰城1号-0.1倍率',
+    '🇺🇸美国凤凰城2号-0.1倍率',
+    '🇺🇸美国凤凰城3号-0.1倍率',
+    '🇺🇸美国凤凰城4号-0.1倍率',
+    '🇺🇸美国凤凰城5号-0.1倍率'
+  ];
+  var aiAvailable = {};
+  (config.proxies || []).forEach(function (p) { if (p && p.name) aiAvailable[p.name] = true; });
+  var aiMembers = AI_CANDIDATES.filter(function (n) { return aiAvailable[n]; });
+  var aiGroupBuilt = false;
+
+  if (aiMembers.length > 0) {
+    // 建独立的名分组，供规则精确指向（Gemini / Claude / ChatGPT 分开，
+    // 便于以后给某一家的节点做差异化，而不必重新分组）
+    var AI_GROUP_NAMES = ['Gemini', 'Claude', 'ChatGPT'];
+    var aiGroups = [];
+    for (var ai = 0; ai < AI_GROUP_NAMES.length; ai++) {
+      aiGroups.push({
+        name: AI_GROUP_NAMES[ai],
+        type: 'select',
+        proxies: aiMembers.slice()
+      });
+    }
+    config['proxy-groups'] = aiGroups.concat(config['proxy-groups'] || []);
+    aiGroupBuilt = true;
+
+    // 同时把 powerfullz 自带的「AI服务」组换成同一批节点。
+    // powerfullz 的 RULE-SET,OpenAI / GoogleAI 等规则指向的是「AI服务」，
+    // 只建新组不改它，那些规则仍会走全部节点。
+    var aiGroupsAll = config['proxy-groups'] || [];
+    for (var aj = 0; aj < aiGroupsAll.length; aj++) {
+      if (aiGroupsAll[aj] && aiGroupsAll[aj].name === 'AI服务') {
+        aiGroupsAll[aj].proxies = aiMembers.slice();
+        break;
+      }
+    }
+    config['proxy-groups'] = aiGroupsAll;
+  }
+
   // ============ 3.1.7) home-server：家庭内网 SOCKS5 接入 ============
   // 源文件：mihomo-party 的 1ahomesrv01.yaml（v2，2026-11-15 实测通）。
   // 那边是 YAML 覆写（+proxies / +proxy-groups / +rules 的追加语义），
@@ -342,11 +390,12 @@ function main(config) {
     'DOMAIN-SUFFIX,p2plog.douyucdn.cn,REJECT',
     'DOMAIN-SUFFIX,p2pvod-ws.douyucdn.cn,REJECT',
     // ---- 兜底（务必留在本块最后）----
-    'IP-CIDR6,240e::/16,DIRECT',
-    'IP-CIDR6,2408::/16,DIRECT',
-    'IP-CIDR6,2409::/16,DIRECT',
+    // 2026-12-10 移除 IP-CIDR6,240e::/16 / 2408::/16 / 2409::/16 三条。
+    // 它们会把整个中国电信/联通/移动 IPv6 段直接放行，而 e-hentai.org 的 CDN
+    // 含 240e 段，导致该站点被误判为直连而访问失败（实测返回 000）。
+    // 国内 IPv6 仍由下面的 GEOIP,CN 正常判定为直连。
     // GEOIP,CN,DIRECT 要压在本块最末：它必须早于 powerfullz 的 MATCH,Final，
-    // 但晚于上面的 IP-CIDR6（IP 类规则先于 GEOIP 更精确）。
+    // 但晚于上面的域名规则。
     // powerfullz 自己也会生成一条 GEOIP,cn,DIRECT（在 MATCH 前），我这条在它之前生效。
     'GEOIP,CN,DIRECT'
   ];
@@ -375,6 +424,43 @@ function main(config) {
       'DOMAIN-SUFFIX,jtvnw.net,Twitch',
       'DOMAIN-SUFFIX,twitchsvc.net,Twitch',
       'DOMAIN-SUFFIX,ext-twitch.tv,Twitch'
+    ].concat(myRules);
+  }
+
+  // AI 域名指向上面的 AI 组（2026-12-10 新增）。
+  // 必须压过 powerfullz 的 RULE-SET,OpenAI / GoogleAI 以及 GEOSITE,google，
+  // 否则 gemini.google.com 会被 google 通配抓走去日本节点。
+  // clients6/ogs/withgoogle 这几个是 Gemini 页面实际加载后端依赖的 Google 子域，
+  // 只加主域会导致「主域走美国、子域走日本」，Google 地区判定照样否决。
+  if (aiGroupBuilt) {
+    myRules = [
+      'DOMAIN-SUFFIX,gemini.google.com,Gemini',
+      'DOMAIN-SUFFIX,gemini.gstatic.com,Gemini',
+      'DOMAIN-SUFFIX,generativelanguage.googleapis.com,Gemini',
+      'DOMAIN-SUFFIX,aistudio.google.com,Gemini',
+      'DOMAIN-SUFFIX,bard.google.com,Gemini',
+      'DOMAIN-SUFFIX,makersuite.google.com,Gemini',
+      'DOMAIN-SUFFIX,notebooklm.google.com,Gemini',
+      'DOMAIN-SUFFIX,ai.google.dev,Gemini',
+      'DOMAIN-SUFFIX,deepmind.google,Gemini',
+      'DOMAIN-SUFFIX,deepmind.com,Gemini',
+      'DOMAIN-SUFFIX,clients6.google.com,Gemini',
+      'DOMAIN-SUFFIX,ogs.google.com,Gemini',
+      'DOMAIN-SUFFIX,withgoogle.com,Gemini',
+      'DOMAIN-SUFFIX,gstatic.com,Gemini',
+      'DOMAIN-SUFFIX,googleusercontent.com,Gemini',
+      'DOMAIN-SUFFIX,googleapis.com,Gemini',
+      'DOMAIN-SUFFIX,gvt1.com,Gemini',
+      'DOMAIN-SUFFIX,gvt2.com,Gemini',
+      'DOMAIN-SUFFIX,claude.ai,Claude',
+      'DOMAIN-SUFFIX,anthropic.com,Claude',
+      'DOMAIN-SUFFIX,claudeusercontent.com,Claude',
+      'DOMAIN-SUFFIX,chatgpt.com,ChatGPT',
+      'DOMAIN-SUFFIX,chat.openai.com,ChatGPT',
+      'DOMAIN-SUFFIX,openai.com,ChatGPT',
+      'DOMAIN-SUFFIX,oaistatic.com,ChatGPT',
+      'DOMAIN-SUFFIX,oaiusercontent.com,ChatGPT',
+      'DOMAIN-SUFFIX,sora.com,ChatGPT'
     ].concat(myRules);
   }
 
@@ -423,23 +509,36 @@ function main(config) {
     'https://dns.alidns.com/dns-query'
   ];
 
-  dns.ipv6 = false;
+  // 2026-12-10 改为 true：Windows/macOS 会优先尝试 AAAA，而 fake-ip 的 IPv6
+  // 段在客户端侧没有对应路由（实测 route print -6 无 fdfe:dcba:9876::/64），
+  // 导致 AI 站点偶发连不上。这里开 IPv6 只影响内核是否解析 AAAA，
+  // 配合下方的 nameserver-policy 把 google 系指到境外 DoH，行为可控。
+  dns.ipv6 = true;
+  // 2026-12-10 修正：原先这里把 google/openai/anthropic 全指向 doh.pub（国内 DoH），
+  // 这是 Google 系被投毒的根源（实测 www.google.com 被解析到 31.13.92.37 等
+  // Facebook 段地址）。现在按「解析出口 = 连接出口」原则分组：
+  //   - Google 系 → #Gemini
+  //   - OpenAI 系 → #ChatGPT
+  //   - Anthropic 系 → #Claude
+  // 用 #组名 后缀让 DoH 查询走对应代理组发出，绕过污染。
+  // github/twitter/facebook 等保持国内 DoH：它们的解析结果不参与地区判定。
   dns['nameserver-policy'] = {
-    '+.google.com': 'https://doh.pub/dns-query',
-    '+.googleapis.com': 'https://doh.pub/dns-query',
+    '+.google.com': 'https://1.1.1.1/dns-query#Gemini',
+    '+.googleapis.com': 'https://1.1.1.1/dns-query#Gemini',
     '+.googleapis.cn': 'https://doh.pub/dns-query',
-    '+.googlevideo.com': 'https://doh.pub/dns-query',
-    '+.gstatic.com': 'https://doh.pub/dns-query',
-    '+.youtube.com': 'https://doh.pub/dns-query',
-    '+.youtu.be': 'https://doh.pub/dns-query',
+    '+.googlevideo.com': 'https://1.1.1.1/dns-query#Gemini',
+    '+.gstatic.com': 'https://1.1.1.1/dns-query#Gemini',
+    '+.youtube.com': 'https://1.1.1.1/dns-query#Gemini',
+    '+.youtu.be': 'https://1.1.1.1/dns-query#Gemini',
+    '+.openai.com': 'https://1.1.1.1/dns-query#ChatGPT',
+    '+.chatgpt.com': 'https://1.1.1.1/dns-query#ChatGPT',
+    '+.anthropic.com': 'https://1.1.1.1/dns-query#Claude',
+    '+.claude.ai': 'https://1.1.1.1/dns-query#Claude',
     '+.facebook.com': 'https://doh.pub/dns-query',
     '+.twitter.com': 'https://doh.pub/dns-query',
     '+.x.com': 'https://doh.pub/dns-query',
     '+.github.com': 'https://doh.pub/dns-query',
-    '+.githubusercontent.com': 'https://doh.pub/dns-query',
-    '+.openai.com': 'https://doh.pub/dns-query',
-    '+.chatgpt.com': 'https://doh.pub/dns-query',
-    '+.anthropic.com': 'https://doh.pub/dns-query'
+    '+.githubusercontent.com': 'https://doh.pub/dns-query'
   };
   // 追加语义：在原有 fake-ip-filter 基础上加
   dns['fake-ip-filter'] = (dns['fake-ip-filter'] || []).concat(['wdpsmc.cn', '*.wdpsmc.cn']);
