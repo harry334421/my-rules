@@ -158,6 +158,10 @@
   - DOMAIN-SUFFIX,googleapis.com,Gemini
   - DOMAIN-SUFFIX,gvt1.com,Gemini
   - DOMAIN-SUFFIX,gvt2.com,Gemini
+  # ---- Google 全域名统一出口（2026-12-14）----
+  # accounts.google.com / www.google.com / mail.google.com 等所有 *.google.com
+  # 与 Gemini 同走 Gemini 组，避免同一 Google 会话两个出口 IP 触发异常流量检测。
+  - DOMAIN-SUFFIX,google.com,Gemini
   # ---- Claude ----
   - DOMAIN-SUFFIX,claude.ai,Claude
   - DOMAIN-SUFFIX,anthropic.com,Claude
@@ -274,10 +278,11 @@ dns!:
   fallback-lazy-query: true
   # 按「解析出口 = 连接出口」原则分组，避免 DNS 走日本、连接走美国
   # 的双出口不一致（Google 地区判定对此敏感）。
-  # 2026-12-14 与 OpenClash 同步：通用 google.com / YouTube / googlevideo 走一分机场，
-  # Gemini 专用域单独走 Gemini；gstatic / googleapis 因规则整域走 Gemini 而保持 #Gemini。
+  # 2026-12-14 与 OpenClash 同步：Google 全域名（账号/搜索/Gmail 等）与 Gemini 统一走 Gemini；
+  # NAS 侧该组走贝贝云香港2，本文件没有贝贝云 provider，仍用一分机场的 Phoenix 组。
+  # YouTube / googlevideo 继续走一分机场；gstatic / googleapis 因规则整域走 Gemini 而保持 #Gemini。
   nameserver-policy:
-    +.google.com: https://1.1.1.1/dns-query#一分机场
+    +.google.com: https://1.1.1.1/dns-query#Gemini
     +.gemini.google.com: https://1.1.1.1/dns-query#Gemini
     +.aistudio.google.com: https://1.1.1.1/dns-query#Gemini
     +.bard.google.com: https://1.1.1.1/dns-query#Gemini

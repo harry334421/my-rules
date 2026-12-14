@@ -451,6 +451,9 @@ function main(config) {
   // 只加主域会导致「主域走美国、子域走日本」，Google 地区判定照样否决。
   if (aiGroupBuilt) {
     myRules = [
+      // 2026-12-14：Google 全域名（accounts/www/mail 等）与 Gemini 同一组出口，
+      // 避免同一 Google 会话两个出口 IP 触发异常流量检测。
+      'DOMAIN-SUFFIX,google.com,Gemini',
       'DOMAIN-SUFFIX,gemini.google.com,Gemini',
       'DOMAIN-SUFFIX,gemini.gstatic.com,Gemini',
       'DOMAIN-SUFFIX,generativelanguage.googleapis.com,Gemini',
@@ -545,6 +548,9 @@ function main(config) {
     '+.googleapis.cn': 'https://doh.pub/dns-query',
     '+.googlevideo.com': 'https://1.1.1.1/dns-query#Gemini',
     '+.gstatic.com': 'https://1.1.1.1/dns-query#Gemini',
+    '+.googleusercontent.com': 'https://1.1.1.1/dns-query#Gemini',
+    '+.gvt1.com': 'https://1.1.1.1/dns-query#Gemini',
+    '+.gvt2.com': 'https://1.1.1.1/dns-query#Gemini',
     '+.youtube.com': 'https://1.1.1.1/dns-query#Gemini',
     '+.youtu.be': 'https://1.1.1.1/dns-query#Gemini',
     '+.openai.com': 'https://1.1.1.1/dns-query#ChatGPT',
