@@ -247,7 +247,7 @@ function main(config) {
   if (aiMembers.length > 0) {
     // 建独立的名分组，供规则精确指向（Gemini / Claude / ChatGPT 分开，
     // 便于以后给某一家的节点做差异化，而不必重新分组）
-    var AI_GROUP_NAMES = ['Gemini', 'Claude', 'ChatGPT'];
+    var AI_GROUP_NAMES = ['Gemini', 'Claude', 'ChatGPT', 'AI通用'];
     var aiGroups = [];
     for (var ai = 0; ai < AI_GROUP_NAMES.length; ai++) {
       aiGroups.push({
@@ -350,6 +350,18 @@ function main(config) {
     'DOMAIN-SUFFIX,wdpsmc.cn,DIRECT',
     'DOMAIN-SUFFIX,wenku8.net,DIRECT',
     'DOMAIN-SUFFIX,wenku8.com,DIRECT',
+    'DOMAIN-SUFFIX,ffxiv.wang,DIRECT',
+    'DOMAIN-SUFFIX,live.com,DIRECT',
+    'DOMAIN-SUFFIX,live.net,DIRECT',
+    'DOMAIN-SUFFIX,xboxlive.com,DIRECT',
+    'DOMAIN-SUFFIX,xboxservices.com,DIRECT',
+    'DOMAIN-SUFFIX,passport.net,DIRECT',
+    'DOMAIN-SUFFIX,autopatch.sdo.com,DIRECT',
+    'DOMAIN-SUFFIX,sdo.com,DIRECT',
+    'DOMAIN-KEYWORD,xivlauncher,DIRECT',
+    // GitLab 走主代理（FlClash 没有「一分机场」同名组，对应 powerfullz 的 SELECT）
+    'DOMAIN-SUFFIX,gitlab.com,选择代理',
+    'DOMAIN-SUFFIX,gitlab.io,选择代理',
     'PROCESS-NAME,QQ.exe,DIRECT',
     'PROCESS-NAME,TeamSpeak.exe,DIRECT',
     // ---- 屏蔽 ----
@@ -374,9 +386,11 @@ function main(config) {
     'DOMAIN-SUFFIX,saxysec.com,REJECT',
     'DOMAIN-SUFFIX,szbdyd.com,REJECT',
     'DOMAIN-SUFFIX,uhabo.com,REJECT',
+    'DOMAIN-SUFFIX,xycdn.net,REJECT',
     'DOMAIN-SUFFIX,xycdn.com,REJECT',
     // 视频平台
     'DOMAIN-SUFFIX,mcdn.bilivideo.cn,REJECT',
+    'DOMAIN-SUFFIX,mcdn.bilivideo.com,REJECT',
     'DOMAIN-SUFFIX,onethingpcs.com,REJECT',
     'DOMAIN-SUFFIX,pcdn.xmcdn.com,REJECT',
     'DOMAIN-SUFFIX,tpa-hcdn.iqiyi.com,REJECT',
@@ -427,8 +441,15 @@ function main(config) {
     myRules = [
       'DOMAIN-SUFFIX,exhentai.org,e站',
       'DOMAIN-SUFFIX,e-hentai.org,e站',
+      'DOMAIN-SUFFIX,e-hentai.org.cn,e站',
+      'DOMAIN-SUFFIX,ehgt.org,e站',
+      'DOMAIN-SUFFIX,ehwiki.org,e站',
+      'DOMAIN-SUFFIX,ehtracker.org,e站',
+      'DOMAIN-SUFFIX,hentaiverse.org,e站',
+      'DOMAIN-SUFFIX,ehcon.org,e站',
+      'DOMAIN-SUFFIX,ehpanda.app,e站',
       'DOMAIN-SUFFIX,hath.network,e站',
-      'DOMAIN-SUFFIX,ehgt.org,e站'
+      'DOMAIN-SUFFIX,hathper.net,e站'
     ].concat(myRules);
   }
   // Twitch 六个域名显式指向上面的负载均衡组，压过 powerfullz 的 GEOSITE,twitch。
@@ -480,7 +501,11 @@ function main(config) {
       'DOMAIN-SUFFIX,openai.com,ChatGPT',
       'DOMAIN-SUFFIX,oaistatic.com,ChatGPT',
       'DOMAIN-SUFFIX,oaiusercontent.com,ChatGPT',
-      'DOMAIN-SUFFIX,sora.com,ChatGPT'
+      'DOMAIN-SUFFIX,sora.com,ChatGPT',
+      'DOMAIN-SUFFIX,copilot.microsoft.com,AI通用',
+      'DOMAIN-SUFFIX,perplexity.ai,AI通用',
+      'DOMAIN-SUFFIX,x.ai,AI通用',
+      'DOMAIN-SUFFIX,grok.com,AI通用'
     ].concat(myRules);
   }
 
@@ -544,15 +569,18 @@ function main(config) {
   // github/twitter/facebook 等保持国内 DoH：它们的解析结果不参与地区判定。
   dns['nameserver-policy'] = {
     '+.google.com': 'https://1.1.1.1/dns-query#Gemini',
+    '+.ai.google.dev': 'https://1.1.1.1/dns-query#Gemini',
+    '+.deepmind.google': 'https://1.1.1.1/dns-query#Gemini',
+    '+.deepmind.com': 'https://1.1.1.1/dns-query#Gemini',
     '+.googleapis.com': 'https://1.1.1.1/dns-query#Gemini',
     '+.googleapis.cn': 'https://doh.pub/dns-query',
-    '+.googlevideo.com': 'https://1.1.1.1/dns-query#Gemini',
+    '+.googlevideo.com': 'https://1.1.1.1/dns-query#选择代理',
     '+.gstatic.com': 'https://1.1.1.1/dns-query#Gemini',
     '+.googleusercontent.com': 'https://1.1.1.1/dns-query#Gemini',
     '+.gvt1.com': 'https://1.1.1.1/dns-query#Gemini',
     '+.gvt2.com': 'https://1.1.1.1/dns-query#Gemini',
-    '+.youtube.com': 'https://1.1.1.1/dns-query#Gemini',
-    '+.youtu.be': 'https://1.1.1.1/dns-query#Gemini',
+    '+.youtube.com': 'https://1.1.1.1/dns-query#选择代理',
+    '+.youtu.be': 'https://1.1.1.1/dns-query#选择代理',
     '+.openai.com': 'https://1.1.1.1/dns-query#ChatGPT',
     '+.chatgpt.com': 'https://1.1.1.1/dns-query#ChatGPT',
     '+.anthropic.com': 'https://1.1.1.1/dns-query#Claude',
@@ -567,6 +595,9 @@ function main(config) {
   // 2026-12-14：补 LAN / 系统连通性探测 / NTP 公共例外，避免 fake-ip 造成异常。
   dns['fake-ip-filter'] = (dns['fake-ip-filter'] || []).concat([
     'wdpsmc.cn', '*.wdpsmc.cn',
+    '+.ffxiv.wang', '+.sdo.com',
+    '+.live.com', '+.live.net', '+.xboxlive.com', '+.xboxservices.com', '+.passport.net',
+    '+.parsec.app', '+.parsec.tv',
     'geosite:private', '+.lan', '+.local',
     '+.msftconnecttest.com', '+.msftncsi.com', '+.ntp.org'
   ]);

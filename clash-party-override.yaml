@@ -78,6 +78,15 @@
       - 🇺🇸美国凤凰城3号-0.1倍率
       - 🇺🇸美国凤凰城4号-0.1倍率
       - 🇺🇸美国凤凰城5号-0.1倍率
+  # 通用 AI（Copilot / Perplexity / xAI / Grok）；与专用 AI 组同候选。
+  - name: AI通用
+    type: select
+    proxies:
+      - 🇺🇸美国凤凰城1号-0.1倍率
+      - 🇺🇸美国凤凰城2号-0.1倍率
+      - 🇺🇸美国凤凰城3号-0.1倍率
+      - 🇺🇸美国凤凰城4号-0.1倍率
+      - 🇺🇸美国凤凰城5号-0.1倍率
   # E-Hentai 专用出口。
   # 该站对出口 IP 限流：机场多用户共用同一落地 IP 会被判 excessive request rate。
   # 日本2-6号五个节点共用出口 203.10.98.186，一旦被限流整组失效；
@@ -173,7 +182,21 @@
   - DOMAIN-SUFFIX,oaistatic.com,ChatGPT
   - DOMAIN-SUFFIX,oaiusercontent.com,ChatGPT
   - DOMAIN-SUFFIX,sora.com,ChatGPT
+  # ---- 通用 AI ----
+  - DOMAIN-SUFFIX,copilot.microsoft.com,AI通用
+  - DOMAIN-SUFFIX,perplexity.ai,AI通用
+  - DOMAIN-SUFFIX,x.ai,AI通用
+  - DOMAIN-SUFFIX,grok.com,AI通用
   # ---- 直连 ----
+  - DOMAIN-SUFFIX,ffxiv.wang,DIRECT
+  - DOMAIN-SUFFIX,live.com,DIRECT
+  - DOMAIN-SUFFIX,live.net,DIRECT
+  - DOMAIN-SUFFIX,xboxlive.com,DIRECT
+  - DOMAIN-SUFFIX,xboxservices.com,DIRECT
+  - DOMAIN-SUFFIX,passport.net,DIRECT
+  - DOMAIN-SUFFIX,autopatch.sdo.com,DIRECT
+  - DOMAIN-SUFFIX,sdo.com,DIRECT
+  - DOMAIN-KEYWORD,xivlauncher,DIRECT
   - DOMAIN-SUFFIX,2go2.top,DIRECT
   - DOMAIN-SUFFIX,adblockplus.dev,DIRECT
   - DOMAIN-SUFFIX,asus.com,DIRECT
@@ -181,6 +204,9 @@
   - DOMAIN-SUFFIX,wdpsmc.cn,DIRECT
   - DOMAIN-SUFFIX,wenku8.net,DIRECT
   - DOMAIN-SUFFIX,wenku8.com,DIRECT
+  # ---- 代码托管 ----
+  - DOMAIN-SUFFIX,gitlab.com,一分机场
+  - DOMAIN-SUFFIX,gitlab.io,一分机场
   # ---- pximg 图片域 ----
   - DOMAIN-SUFFIX,pximg.net,pximg
   # ---- X 媒体 ----
@@ -189,8 +215,15 @@
   # hath.network 是 H@H 志愿者图床（详情页大图），ehgt.org 是官方静态资源
   - DOMAIN-SUFFIX,exhentai.org,e站
   - DOMAIN-SUFFIX,e-hentai.org,e站
-  - DOMAIN-SUFFIX,hath.network,e站
+  - DOMAIN-SUFFIX,e-hentai.org.cn,e站
   - DOMAIN-SUFFIX,ehgt.org,e站
+  - DOMAIN-SUFFIX,ehwiki.org,e站
+  - DOMAIN-SUFFIX,ehtracker.org,e站
+  - DOMAIN-SUFFIX,hentaiverse.org,e站
+  - DOMAIN-SUFFIX,ehcon.org,e站
+  - DOMAIN-SUFFIX,ehpanda.app,e站
+  - DOMAIN-SUFFIX,hath.network,e站
+  - DOMAIN-SUFFIX,hathper.net,e站
   # ---- 广告拦截 ----
   - DOMAIN-SUFFIX,adobe.com,REJECT
   - DOMAIN-SUFFIX,adobe.io,REJECT
@@ -311,6 +344,17 @@ dns!:
   # 只影响这一台电脑；不需要家里 NAS 的话可以删掉这两行。
   fake-ip-filter:
     - "+.wdpsmc.cn"
+    # XIVLauncherCN / 最终幻想XIV 国服、微软账号鉴权域：拿真实 IP 纯直连
+    - "+.ffxiv.wang"
+    - "+.sdo.com"
+    - "+.live.com"
+    - "+.live.net"
+    - "+.xboxlive.com"
+    - "+.xboxservices.com"
+    - "+.passport.net"
+    # Parsec 登录并发多连，避免其中一条卡死在 IPv6 fake-ip 无路由上
+    - "+.parsec.app"
+    - "+.parsec.tv"
     # 2026-12-14：LAN / 系统连通性探测 / NTP 走真实解析，避免 fake-ip 造成异常
     - "geosite:private"
     - "+.lan"
