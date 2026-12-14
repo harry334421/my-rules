@@ -16,9 +16,38 @@
 # ============================================================================
 
 # ---------------------------------------------------------------------------
+# 家庭内网 SOCKS5 节点：经家里 NAS 的 SOCKS5 访问内网服务
+#
+# 用法：把下面两处占位符替换成真实凭据再导入。
+#   __SOCKS5_USERNAME__ / __SOCKS5_PASSWORD__
+# 公开仓库不存明文凭据；本文件的正确做法是「导入前手工替换」。
+#
+# server 用域名而非 IP：家宽 IPv6 前缀随 PD 续租漂移，写死会失效。
+# 该域名只有 AAAA 可达（A 记录是静默丢包），所以内核 ipv6 必须开着，
+# 本文件末尾已有 ipv6: true。
+#
+# udp: false —— 内网服务（OpenList / EasyImage / Suwayomi / Vaultwarden）
+# 全是 TCP，关掉 UDP 少一条可能静默失败的分支。
+# ---------------------------------------------------------------------------
++proxies:
+  - name: home-server-node
+    type: socks5
+    server: wdpsmc.cn
+    port: 7788
+    username: __SOCKS5_USERNAME__
+    password: __SOCKS5_PASSWORD__
+    udp: false
+
+# ---------------------------------------------------------------------------
 # 代理组：前置插入，保证规则引用时组已存在
 # ---------------------------------------------------------------------------
 +proxy-groups:
+  # 家庭内网出口：家里 NAS 的 SOCKS5 节点
+  - name: home-server
+    type: select
+    proxies:
+      - home-server-node
+      - DIRECT
   # AI 专用出口。
   # Google 对 Gemini 的地区判定按出口 IP 走：日本出口会直接提示
   # 「Gemini 目前不支持你所在的地区」。凤凰城 1-5 号实测为真实美国 IP
@@ -67,20 +96,23 @@
       - 🇯🇵日本5号-0.1倍率
       - 🇯🇵日本6号-0.1倍率
       - 自动选择
-  # pximg 专用自愈组：探测 URL 直指 i.pximg.net。
-  # 不能用通用测速组——会漂到被 pixiv CDN 拉黑的口岸。
+  # pximg / X 媒体专用出口（2026-12-14 实测）：
+  # url-test 只看首页 46 字节的延迟，选不出真正高吞吐的节点；改成按真实大文件
+  # 下载吞吐实测后手动 select。pximg 取一分机场主订阅实测前三：凤凰城专线4 /
+  # 新加坡专线2 / AWS日本1号；NAS 上另有贝贝云的台湾 1/2，客户端不依赖它。
   - name: pximg
-    type: url-test
-    url: https://i.pximg.net/
-    interval: 300
-    tolerance: 100
+    type: select
     proxies:
-      - 🇹🇼台湾
-      - 🇭🇰香港家宽专线
-      - 🇭🇰香港HKBN
-      - 🇭🇰香港HKBN2
-      - 🇯🇵AWS日本4号
-      - 🇺🇸美国1号-0.1倍率
+      - 🇺🇸美国凤凰城专线4-0.1倍率
+      - 🇸🇬新加坡专线2
+      - 🇯🇵AWS日本1号
+  # X 图片 / 视频（pbs.twimg.com、video.twimg.com）专用出口，同样按吞吐实测选取。
+  - name: twimg
+    type: select
+    proxies:
+      - 🇺🇸美国凤凰城专线4-0.1倍率
+      - 🇸🇬新加坡专线2
+      - 🇺🇸美国凤凰城专线5-0.1倍率
 
 # ---------------------------------------------------------------------------
 # 分流规则：前置插入，顺序即优先级
@@ -88,6 +120,23 @@
 # google 通配抓走送给日本节点。
 # ---------------------------------------------------------------------------
 +rules:
+  # ---------------------------------------------------------------------------
+  # 家庭内网：必须压在所有规则最前
+  #
+  # 订阅自带的第 4 条通常是 GEOIP,private,DIRECT,no-resolve，
+  # 192.168.5.x 全落在那条上——/32 规则只要排在它后面就永远是 DIRECT，等于没写。
+  # 所以这段最前面。
+  #
+  # 本机 LAN 与远端 LAN 都是 192.168.5.0/24，只有精确 /32 能定向。
+  # ---------------------------------------------------------------------------
+  # 192.168.5.210 —— NAS 的 macvlan 跳板地址（经此进 NAS 服务）
+  - IP-CIDR,192.168.5.210/32,home-server,no-resolve
+  # 192.168.5.30 —— 旁路由本身（SSH/LuCI/AdGuard/Clash API）
+  - IP-CIDR,192.168.5.30/32,home-server,no-resolve
+  # 192.168.5.110 —— NAS 物理 IP
+  # 实测经该 SOCKS5 访问一律 000（macvlan 限制，非配置错），走 home-server 必失败。
+  # 所以这里只给「内网直连」语义，不挂 home-server。
+  - IP-CIDR,192.168.5.110/32,DIRECT,no-resolve
   # ---- Gemini / Google AI ----
   - DOMAIN-SUFFIX,gemini.google.com,Gemini
   - DOMAIN-SUFFIX,gemini.gstatic.com,Gemini
@@ -130,6 +179,8 @@
   - DOMAIN-SUFFIX,wenku8.com,DIRECT
   # ---- pximg 图片域 ----
   - DOMAIN-SUFFIX,pximg.net,pximg
+  # ---- X 媒体 ----
+  - DOMAIN-SUFFIX,twimg.com,twimg
   # ---- E-Hentai 系 ----
   # hath.network 是 H@H 志愿者图床（详情页大图），ehgt.org 是官方静态资源
   - DOMAIN-SUFFIX,exhentai.org,e站
@@ -213,8 +264,8 @@ dns!:
     - 223.5.5.5
     - 119.29.29.29
   fallback:
-    - https://1.1.1.1/dns-query#Gemini
-    - https://dns.google/dns-query#Gemini
+    - https://1.1.1.1/dns-query#一分机场
+    - https://dns.google/dns-query#一分机场
   fallback-filter:
     geoip: true
     geoip-code: CN
@@ -223,14 +274,30 @@ dns!:
   fallback-lazy-query: true
   # 按「解析出口 = 连接出口」原则分组，避免 DNS 走日本、连接走美国
   # 的双出口不一致（Google 地区判定对此敏感）。
+  # 2026-12-14 与 OpenClash 同步：通用 google.com / YouTube / googlevideo 走一分机场，
+  # Gemini 专用域单独走 Gemini；gstatic / googleapis 因规则整域走 Gemini 而保持 #Gemini。
   nameserver-policy:
-    +.google.com: https://1.1.1.1/dns-query#Gemini
+    +.google.com: https://1.1.1.1/dns-query#一分机场
+    +.gemini.google.com: https://1.1.1.1/dns-query#Gemini
+    +.aistudio.google.com: https://1.1.1.1/dns-query#Gemini
+    +.bard.google.com: https://1.1.1.1/dns-query#Gemini
+    +.makersuite.google.com: https://1.1.1.1/dns-query#Gemini
+    +.notebooklm.google.com: https://1.1.1.1/dns-query#Gemini
+    +.ai.google.dev: https://1.1.1.1/dns-query#Gemini
+    +.deepmind.google: https://1.1.1.1/dns-query#Gemini
+    +.deepmind.com: https://1.1.1.1/dns-query#Gemini
+    +.clients6.google.com: https://1.1.1.1/dns-query#Gemini
+    +.ogs.google.com: https://1.1.1.1/dns-query#Gemini
+    +.withgoogle.com: https://1.1.1.1/dns-query#Gemini
     +.googleapis.com: https://1.1.1.1/dns-query#Gemini
     +.googleapis.cn: https://doh.pub/dns-query
-    +.googlevideo.com: https://1.1.1.1/dns-query#Gemini
+    +.googlevideo.com: https://1.1.1.1/dns-query#一分机场
     +.gstatic.com: https://1.1.1.1/dns-query#Gemini
-    +.youtube.com: https://1.1.1.1/dns-query#Gemini
-    +.youtu.be: https://1.1.1.1/dns-query#Gemini
+    +.googleusercontent.com: https://1.1.1.1/dns-query#Gemini
+    +.gvt1.com: https://1.1.1.1/dns-query#Gemini
+    +.gvt2.com: https://1.1.1.1/dns-query#Gemini
+    +.youtube.com: https://1.1.1.1/dns-query#一分机场
+    +.youtu.be: https://1.1.1.1/dns-query#一分机场
     +.openai.com: https://1.1.1.1/dns-query#ChatGPT
     +.chatgpt.com: https://1.1.1.1/dns-query#ChatGPT
     +.anthropic.com: https://1.1.1.1/dns-query#Claude
@@ -239,6 +306,13 @@ dns!:
   # 只影响这一台电脑；不需要家里 NAS 的话可以删掉这两行。
   fake-ip-filter:
     - "+.wdpsmc.cn"
+    # 2026-12-14：LAN / 系统连通性探测 / NTP 走真实解析，避免 fake-ip 造成异常
+    - "geosite:private"
+    - "+.lan"
+    - "+.local"
+    - "+.msftconnecttest.com"
+    - "+.msftncsi.com"
+    - "+.ntp.org"
 
 # ---------------------------------------------------------------------------
 # 内核项

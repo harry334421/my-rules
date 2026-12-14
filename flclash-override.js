@@ -79,16 +79,13 @@ function main(config) {
   // 必须放在 POWERFULLZ_MAIN 之后：要基于它生成的 proxies / proxy-groups 探测节点名。
   // pximg.net 是 pixiv / fanbox 的图片域。部分机场出口 IP 段被它的 CDN 拉黑，
   // 表现是 TCP 能建连、上行发出去了但下行 0 字节 —— 页面骨架能开、图片全部超时。
-  // 所以不能挂在按通用 URL 测速的组上，也不能硬编码节点名（订阅换名会 proxy not found）。
-  // 节点名按 2026-12-05 一分机场订阅实况更新：旧名 HKBN / HKBN2 / AWS日本4号
-  // 已随订阅改版消失，硬编码会让整组筛空，pximg.net 退回默认出口。
+  // 2026-12-14 实测：url-test 只看首页 46 字节的延迟，选不出真正高吞吐的节点；
+  // 改为按真实大文件下载吞吐选出的 select 组，候选来自一分机场主订阅。
+  // 订阅改名导致候选全部筛空时不建组、不加规则，pximg.net 退回默认出口。
   var PXIMG_CANDIDATES = [
-    '🇹🇼台湾',
-    '🇭🇰香港家宽专线',
-    '🇭🇰香港-移动专属1号',
-    '🇭🇰香港-移动专属3号',
-    '🇯🇵日本4号-0.1倍率',
-    '🇺🇸美国1号-0.1倍率'
+    '🇺🇸美国凤凰城专线4-0.1倍率',
+    '🇸🇬新加坡专线2',
+    '🇯🇵AWS日本1号'
   ];
   var pximgAvailable = {};
   (config.proxies || []).forEach(function (p) { if (p && p.name) pximgAvailable[p.name] = true; });
@@ -96,16 +93,32 @@ function main(config) {
   var pximgMembers = PXIMG_CANDIDATES.filter(function (n) { return pximgAvailable[n]; });
 
   if (pximgMembers.length > 0) {
-    // 探测 URL 直指 pximg 自己，组内只放能通的出口，
-    // 于是它永远只在可用节点里挑最快的，不会漂到被拉黑的段。
     config['proxy-groups'] = [{
       name: 'pximg',
-      type: 'url-test',
-      url: 'https://i.pximg.net/',
-      interval: 300,
-      tolerance: 100,
+      type: 'select',
       proxies: pximgMembers
     }].concat(config['proxy-groups'] || []);
+  }
+
+  // ============ 3.1.5b) X 媒体专用出口（pbs.twimg.com / video.twimg.com）============
+  // 2026-12-14 吞吐实测（视频 10.8MB / 图片 399KB 原图）后选出前三，手动 select。
+  var TWIMG_CANDIDATES = [
+    '🇺🇸美国凤凰城专线4-0.1倍率',
+    '🇸🇬新加坡专线2',
+    '🇺🇸美国凤凰城专线5-0.1倍率'
+  ];
+  var twimgAvailable = {};
+  (config.proxies || []).forEach(function (p) { if (p && p.name) twimgAvailable[p.name] = true; });
+  var twimgMembers = TWIMG_CANDIDATES.filter(function (n) { return twimgAvailable[n]; });
+  var twimgGroupBuilt = false;
+
+  if (twimgMembers.length > 0) {
+    config['proxy-groups'] = [{
+      name: 'twimg',
+      type: 'select',
+      proxies: twimgMembers
+    }].concat(config['proxy-groups'] || []);
+    twimgGroupBuilt = true;
   }
 
   // ============ 3.1.6) Twitch 香港负载均衡组 ============
@@ -403,6 +416,10 @@ function main(config) {
   if (pximgMembers.length > 0) {
     myRules.unshift('DOMAIN-SUFFIX,pximg.net,pximg');
   }
+  // X 的图片 / 视频 CDN 走上面的 twimg 组（仅在组真的建起来时才加规则）
+  if (twimgGroupBuilt) {
+    myRules.unshift('DOMAIN-SUFFIX,twimg.com,twimg');
+  }
   // E-Hentai / ExHentai 主站与图床走 e站 组。
   // hath.network 是 H@H 志愿者图床（详情页大图），ehgt.org 是官方静态资源。
   // 只在组真的建起来时才加，避免规则指向不存在的组导致整份配置加载失败。
@@ -541,9 +558,13 @@ function main(config) {
     '+.githubusercontent.com': 'https://doh.pub/dns-query'
   };
   // 追加语义：在原有 fake-ip-filter 基础上加
-  dns['fake-ip-filter'] = (dns['fake-ip-filter'] || []).concat(['wdpsmc.cn', '*.wdpsmc.cn']);
+  // 2026-12-14：补 LAN / 系统连通性探测 / NTP 公共例外，避免 fake-ip 造成异常。
+  dns['fake-ip-filter'] = (dns['fake-ip-filter'] || []).concat([
+    'wdpsmc.cn', '*.wdpsmc.cn',
+    'geosite:private', '+.lan', '+.local',
+    '+.msftconnecttest.com', '+.msftncsi.com', '+.ntp.org'
+  ]);
   config.dns = dns;
 
   return config;
 }
-
